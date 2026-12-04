@@ -1,65 +1,223 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Monitor ESP32 - Telemetría de Motor</title>
-  <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor de motor · ESP3D (simulado)</title>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div class="wrap">
 
-  <main class="dashboard">
-    <header class="header">
-      <div class="title-group">
-        <h1>Monitor de Motor Industrial</h1>
-        <p class="subtitle">Nodo ESP32 • Datos Simulados</p>
+  <header>
+    <h1>Monitor de motor <small>ESP3D · datos simulados</small></h1>
+    <div class="clock">
+      <b id="now">--</b>
+      <span>Última consulta: <span id="last">--</span></span>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="card kpi t"><h2>Temperatura</h2><div class="val"><span id="vT">--</span><small>°C</small></div><span class="badge" id="sT">--</span></div>
+    <div class="card kpi h"><h2>Humedad</h2><div class="val"><span id="vH">--</span><small>%</small></div><span class="badge" id="sH">--</span></div>
+    <div class="card kpi v"><h2>Vibración</h2><div class="val"><span id="vV">--</span><small>mm/s</small></div><span class="badge" id="sV">--</span></div>
+  </section>
+
+  <section class="main">
+    <div class="card">
+      <h2>Histórico</h2>
+      <div class="bar">
+        <button class="on" data-s="0">Temperatura</button>
+        <button class="on" data-s="1">Humedad</button>
+        <button class="on" data-s="2">Vibración</button>
+        <button id="pause">Pausar</button>
+        <button id="query">Consultar ahora</button>
       </div>
-      <span class="status-badge">● EN LÍNEA</span>
-    </header>
+      <div class="chart-box"><canvas id="chart"></canvas></div>
+    </div>
 
-    <section class="metrics-grid">
-      <!-- Tarjeta de Temperatura -->
-      <article class="card">
-        <span class="card-label">Temperatura</span>
-        <div class="card-value">
-          <span id="temp-val">64.2</span><span class="unit">°C</span>
-        </div>
-        <div class="progress-bar">
-          <div class="progress-fill temp" style="width: 64%;"></div>
-        </div>
-        <span class="card-meta">Rango óptimo: 40°C - 75°C</span>
-      </article>
+    <div class="card">
+      <h2>Motor 3D</h2>
+      <div id="viewport"></div>
+      <div class="ctrl">
+        <span>RPM</span>
+        <input type="range" id="rpm" min="0" max="3000" step="50" value="1800">
+        <b id="rpmV" style="color:var(--text);min-width:52px;text-align:right">1800</b>
+        <button id="fault" class="danger">Falla</button>
+      </div>
+      <p class="hint">Arrastra para girar · rueda para acercar · el color y la sacudida reflejan temperatura y vibración.</p>
+    </div>
+  </section>
 
-      <!-- Tarjeta de Vibraciones -->
-      <article class="card">
-        <span class="card-label">Vibración (RMS)</span>
-        <div class="card-value">
-          <span id="vib-val">2.15</span><span class="unit">mm/s</span>
-        </div>
-        <div class="progress-bar">
-          <div class="progress-fill vib" style="width: 35%;"></div>
-        </div>
-        <span class="card-meta">Límite alerta: &gt; 4.5 mm/s</span>
-      </article>
+  <section class="card">
+    <h2>Últimas lecturas</h2>
+    <table>
+      <thead><tr><th>Fecha y hora</th><th>Temp (°C)</th><th>Humedad (%)</th><th>Vibración (mm/s)</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
 
-      <!-- Tarjeta de Humedad -->
-      <article class="card">
-        <span class="card-label">Humedad Relativa</span>
-        <div class="card-value">
-          <span id="hum-val">48</span><span class="unit">%</span>
-        </div>
-        <div class="progress-bar">
-          <div class="progress-fill hum" style="width: 48%;"></div>
-        </div>
-        <span class="card-meta">Ambiente de carcasa</span>
-      </article>
-    </section>
+</div>
 
-    <footer class="footer">
-      <span>Última lectura simulada: 12:00:00</span>
-      <span>IP: 192.168.1.105</span>
-    </footer>
-  </main>
+<script src="lib/chart.umd.js"></script>
+<script>window.Chart||document.write('<script src="chart.umd.js"><\/script>')</script>
+<script src="lib/three.min.js"></script>
+<script>window.THREE||document.write('<script src="three.min.js"><\/script>')</script>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = d => d.toLocaleString('es-MX', {dateStyle:'short', timeStyle:'medium'});
+const st = {rpm:1800, fault:false, paused:false, t:42, h:52, v:1.6, tick:0};
+const MAX = 40;
 
+/* ---------- Reloj ---------- */
+setInterval(() => $('now').textContent = fmt(new Date()), 1000);
+$('now').textContent = fmt(new Date());
+
+/* ---------- Gráfico ---------- */
+const C = {t:'#ff7a59', h:'#4fc3f7', v:'#b39cff'};
+const chart = window.Chart ? new Chart($('chart'), {
+  type:'line',
+  data:{labels:[], datasets:[
+    {label:'Temp (°C)',  data:[], borderColor:C.t, backgroundColor:C.t, yAxisID:'y',  tension:.35, pointRadius:0, borderWidth:2},
+    {label:'Humedad (%)',data:[], borderColor:C.h, backgroundColor:C.h, yAxisID:'y',  tension:.35, pointRadius:0, borderWidth:2},
+    {label:'Vibración (mm/s)', data:[], borderColor:C.v, backgroundColor:C.v, yAxisID:'y1', tension:.35, pointRadius:0, borderWidth:2}
+  ]},
+  options:{
+    responsive:true, maintainAspectRatio:false, animation:{duration:300},
+    interaction:{mode:'index', intersect:false},
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{ticks:{color:'#8a93a0', maxTicksLimit:6}, grid:{color:'#1b2027'}},
+      y:{min:0, max:110, ticks:{color:'#8a93a0'}, grid:{color:'#1b2027'}},
+      y1:{position:'right', min:0, max:12, ticks:{color:'#b39cff'}, grid:{display:false}}
+    }
+  }
+}) : null;
+if (!chart) $('chart').parentNode.textContent = 'No se pudo cargar lib/chart.umd.js';
+document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
+  if (!chart) return; const i = +b.dataset.s, vis = chart.isDatasetVisible(i);
+  chart.setDatasetVisibility(i, !vis); b.classList.toggle('on', !vis); chart.update();
+});
+$('pause').onclick = e => { st.paused = !st.paused; e.target.classList.toggle('on', st.paused); e.target.textContent = st.paused ? 'Reanudar' : 'Pausar'; };
+$('query').onclick = () => sample(true);
+
+/* ---------- Simulación del sensor ---------- */
+const rnd = (a) => (Math.random() - .5) * a;
+function level(v, w, c){ return v >= c ? ['crit','Crítico'] : v >= w ? ['warn','Alerta'] : ['ok','Normal']; }
+function badge(el, [cls, txt]){ el.className = 'badge ' + cls; el.textContent = txt; }
+
+function sample(manual){
+  st.tick++;
+  const targetT = 35 + st.rpm/3000*38 + (st.fault ? 22 : 0);
+  st.t += (targetT - st.t) * .08 + rnd(.8);
+  st.h  = 52 + Math.sin(st.tick/18)*8 - (st.t-40)*.12 + rnd(1.5);
+  const targetV = .6 + st.rpm/3000*3.2 + (st.fault ? 4.5 + Math.random()*1.5 : 0);
+  st.v += (targetV - st.v) * .35 + rnd(.3);
+  st.t = Math.max(20, st.t); st.h = Math.min(95, Math.max(15, st.h)); st.v = Math.max(0, st.v);
+
+  const now = new Date();
+  $('last').textContent = fmt(now);
+  $('vT').textContent = st.t.toFixed(1);
+  $('vH').textContent = st.h.toFixed(1);
+  $('vV').textContent = st.v.toFixed(2);
+  badge($('sT'), level(st.t, 65, 80));
+  badge($('sH'), level(st.h, 70, 85));
+  badge($('sV'), level(st.v, 4.5, 7));
+
+  if (manual) return;
+  if (chart){
+  chart.data.labels.push(now.toLocaleTimeString('es-MX'));
+  [st.t, st.h, st.v].forEach((v,i) => chart.data.datasets[i].data.push(+v.toFixed(2)));
+  if (chart.data.labels.length > MAX){ chart.data.labels.shift(); chart.data.datasets.forEach(d => d.data.shift()); }
+  chart.update();
+  }
+
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${fmt(now)}</td><td>${st.t.toFixed(1)}</td><td>${st.h.toFixed(1)}</td><td>${st.v.toFixed(2)}</td>`;
+  $('rows').prepend(tr);
+  while ($('rows').children.length > 6) $('rows').lastChild.remove();
+}
+for (let i = 0; i < 20; i++) sample();
+setInterval(() => { if (!st.paused) sample(); }, 1000);
+
+$('rpm').oninput = e => { st.rpm = +e.target.value; $('rpmV').textContent = st.rpm; };
+$('fault').onclick = e => { st.fault = !st.fault; e.target.classList.toggle('on', st.fault); };
+
+</script>
+<script>
+/* ---------- Motor 3D ---------- */
+if (!window.THREE) { $('viewport').textContent = 'No se pudo cargar lib/three.min.js'; } else {
+const vp = $('viewport');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, .1, 100);
+camera.position.set(0, 1.2, 7);
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+vp.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, .55));
+const key = new THREE.DirectionalLight(0xffffff, .9); key.position.set(4, 5, 5); scene.add(key);
+const rim = new THREE.DirectionalLight(0x6688ff, .4); rim.position.set(-5, 2, -4); scene.add(rim);
+
+const motor = new THREE.Group(); scene.add(motor);
+const steel = c => new THREE.MeshStandardMaterial({color:c, metalness:.6, roughness:.45});
+const bodyMat = steel(0x3b4a5e);
+
+const cyl = (r, h, mat, seg=48) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat); m.rotation.z = Math.PI/2; return m; };
+
+const body = cyl(1, 3, bodyMat); motor.add(body);
+for (let i = -5; i <= 5; i++){            // aletas de enfriamiento
+  const fin = cyl(1.08, .08, bodyMat); fin.position.x = i * .26; motor.add(fin);
+}
+const capF = cyl(1.02, .35, steel(0x2a313b)); capF.position.x = 1.7;  motor.add(capF);
+const capB = cyl(1.02, .35, steel(0x2a313b)); capB.position.x = -1.7; motor.add(capB);
+const shaft = cyl(.14, 1.6, steel(0xbfc6d0), 24); shaft.position.x = 2.4; motor.add(shaft);
+
+const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, .18, 1.9), steel(0x20262e)); base.position.y = -1.1; motor.add(base);
+const box = new THREE.Mesh(new THREE.BoxGeometry(.9, .45, .8), steel(0x2a313b)); box.position.set(0, 1.15, 0); motor.add(box);
+
+const rotor = new THREE.Group(); rotor.position.x = -2.05; motor.add(rotor);   // ventilador trasero
+for (let i = 0; i < 6; i++){
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(.05, .85, .22), steel(0x8a93a0));
+  blade.position.y = .45; const g = new THREE.Group(); g.add(blade); g.rotation.x = i * Math.PI/3; rotor.add(g);
+}
+const keyway = new THREE.Mesh(new THREE.BoxGeometry(.5, .05, .06), steel(0x8a93a0)); keyway.position.set(2.5, .14, 0); motor.add(keyway);
+const shaftSpin = new THREE.Group(); shaftSpin.position.x = 0; motor.add(shaftSpin);
+const mark = new THREE.Mesh(new THREE.BoxGeometry(.5, .05, .06), new THREE.MeshBasicMaterial({color:0xff7a59}));
+mark.position.set(2.5, .15, 0); shaftSpin.add(mark); motor.remove(keyway);
+
+motor.rotation.set(.25, -.6, 0);
+
+/* Interacción: arrastrar y zoom */
+let drag = false, px = 0, py = 0;
+vp.addEventListener('pointerdown', e => { drag = true; px = e.clientX; py = e.clientY; vp.setPointerCapture(e.pointerId); });
+vp.addEventListener('pointerup', () => drag = false);
+vp.addEventListener('pointermove', e => {
+  if (!drag) return;
+  motor.rotation.y += (e.clientX - px) * .01;
+  motor.rotation.x = Math.max(-1.2, Math.min(1.2, motor.rotation.x + (e.clientY - py) * .01));
+  px = e.clientX; py = e.clientY;
+});
+vp.addEventListener('wheel', e => { e.preventDefault(); camera.position.z = Math.max(4, Math.min(11, camera.position.z + e.deltaY * .005)); }, {passive:false});
+
+function resize(){ const w = vp.clientWidth, h = vp.clientHeight; renderer.setSize(w, h); camera.aspect = w/h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(vp); resize();
+
+const cool = new THREE.Color(0x3b4a5e), hot = new THREE.Color(0xff3b2f);
+let prev = performance.now();
+(function loop(now){
+  const dt = Math.min((now - prev)/1000, .05); prev = now;
+  const w = st.rpm/60 * Math.PI*2 * .08;                    // velocidad visual reducida
+  rotor.rotation.x += w*dt; shaftSpin.rotation.x += w*dt;
+  const k = Math.min(1, Math.max(0, (st.t - 40)/50));
+  bodyMat.color.copy(cool).lerp(hot, k);
+  bodyMat.emissive.copy(hot).multiplyScalar(k*.25);
+  const a = st.v * .006;                                    // sacudida ∝ vibración
+  motor.position.set(rnd(a), rnd(a), rnd(a));
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+})(prev);
+}
+</script>
 </body>
 </html>
