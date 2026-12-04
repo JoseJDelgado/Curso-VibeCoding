@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor ESP32 - Telemetría de Motor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <main class="dashboard">
+    <header class="header">
+      <div class="title-group">
+        <h1>Monitor de Motor Industrial</h1>
+        <p class="subtitle">Nodo ESP32 • Datos Simulados</p>
+      </div>
+      <span class="status-badge">● EN LÍNEA</span>
+    </header>
+
+    <section class="metrics-grid">
+      <!-- Tarjeta de Temperatura -->
+      <article class="card">
+        <span class="card-label">Temperatura</span>
+        <div class="card-value">
+          <span id="temp-val">64.2</span><span class="unit">°C</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill temp" style="width: 64%;"></div>
+        </div>
+        <span class="card-meta">Rango óptimo: 40°C - 75°C</span>
+      </article>
+
+      <!-- Tarjeta de Vibraciones -->
+      <article class="card">
+        <span class="card-label">Vibración (RMS)</span>
+        <div class="card-value">
+          <span id="vib-val">2.15</span><span class="unit">mm/s</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill vib" style="width: 35%;"></div>
+        </div>
+        <span class="card-meta">Límite alerta: &gt; 4.5 mm/s</span>
+      </article>
+
+      <!-- Tarjeta de Humedad -->
+      <article class="card">
+        <span class="card-label">Humedad Relativa</span>
+        <div class="card-value">
+          <span id="hum-val">48</span><span class="unit">%</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill hum" style="width: 48%;"></div>
+        </div>
+        <span class="card-meta">Ambiente de carcasa</span>
+      </article>
+    </section>
+
+    <footer class="footer">
+      <span>Última lectura simulada: 12:00:00</span>
+      <span>IP: 192.168.1.105</span>
+    </footer>
+  </main>
+
+</body>
+</html>
